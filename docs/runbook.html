@@ -16,12 +16,20 @@
   th, td { border: 1px solid #ddd; padding: .35rem .5rem; text-align: left; vertical-align: top; }
   th { background: #f5f5f7; }
   .note { border-left: 4px solid #c9a227; background: #fffbea; padding: .5rem .8rem; }
+  kbd { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .85em; border: 1px solid #ccc; border-bottom-width: 2px; border-radius: 4px; padding: 0 .3em; }
+  figure.term { margin: 1rem 0; }
+  figure.term img { display: block; width: 100%; height: auto; border-radius: 8px; box-shadow: 0 2px 10px rgba(0,0,0,.25); }
+  figure.term figcaption { font-size: .88em; color: #666; margin-top: .4rem; }
+  figure.wide { width: min(1100px, 96vw); position: relative; left: 50%; transform: translateX(-50%); }
+  pre.schematic { background: #11111b; color: #cdd6f4; border-color: #11111b; font-size: .78em; line-height: 1.3; }
   nav ol { columns: 2; }
   @media (prefers-color-scheme: dark) {
     body { color: #e8e8ea; background: #161618; }
     pre, code, th { background: #222226; border-color: #333; }
     th, td { border-color: #333; }
     .note { background: #2a2610; }
+    kbd { border-color: #555; }
+    figure.term figcaption { color: #aaa; }
   }
 </style>
 </head>
@@ -50,6 +58,7 @@ Autorzy: Łukasz Ryczko, Łukasz Pacholec.</p>
   <li><a href="#problemy">Rozwiązywanie problemów</a></li>
   <li><a href="#zmienne">Zmienne środowiskowe</a></li>
   <li><a href="#repo">Repozytoria</a></li>
+  <li><a href="#symulacja">Symulacja na żywo w terminalu</a></li>
 </ol>
 </nav>
 
@@ -58,7 +67,8 @@ Autorzy: Łukasz Ryczko, Łukasz Pacholec.</p>
 cd ticketbench
 ./ticketbench.sh all        # sprawdzenie, instalacja, start stosu, smoke test
 ./ticketbench.sh bench      # pełna macierz (0,5 mln, 1 mln, 10 mln biletów)
-./ticketbench.sh report     # tabele, wykresy, report/sprawozdanie.pdf</code></pre>
+./ticketbench.sh report     # tabele, wykresy, report/sprawozdanie.pdf
+./simulation 200            # wyścig baz na żywo w terminalu (rozdział 16)</code></pre>
 <p>Bez klonowania: pobierz sam skrypt, a on sklonuje repozytorium do <code>./ticketbench</code>.</p>
 <pre><code>curl -fsSLO https://raw.githubusercontent.com/ryczek02/ticketbench/main/ticketbench.sh
 chmod +x ticketbench.sh
@@ -269,6 +279,253 @@ wynikami.</p>
   <tr><td><a href="https://github.com/ryczek02/ticketbench-cli">ticketbench-cli</a></td><td><code>tbench</code>: plany, zapis wyników, raport</td></tr>
   <tr><td><a href="https://github.com/ryczek02/ticketbench-infra">ticketbench-infra</a></td><td>Docker Compose, obserwowalność, macierze, Ansible</td></tr>
 </table>
+
+<h2 id="symulacja">16. Symulacja na żywo w terminalu</h2>
+<p><code>./simulation</code> to pokaz porównania baz na żywo, w terminalu. Program ładuje do
+wszystkich czterech baz ten sam zbiór biletów, potem na każdą bazę jednocześnie puszcza
+<em>N</em> wirtualnych użytkowników i rysuje dashboard: przepustowość, opóźnienia, czas
+każdej operacji, cykliczny „ticket rush” (wielu fanów walczy o te same miejsca), ranking
+i log zdarzeń. Wyniki nie trafiają do sprawozdania: do tego służy <code>bench</code>.
+Symulacja jest do pokazania na zajęciach, jak bazy różnią się pod tym samym ruchem.</p>
+
+<h3>Uruchomienie</h3>
+<pre><code>./simulation 200                      # 200 użytkowników na każdą bazę, 1 mln biletów
+./simulation 50 -t 500k -m analytics  # mniejszy zbiór, mix raportowy
+./simulation 100 -d 2m                # koniec po 2 minutach
+./simulation 100 --no-seed            # bez ładowania, na danych z poprzedniego razu
+./simulation 100 --fake               # podgląd bez Dockera (dane syntetyczne)
+./ticketbench.sh sim 200              # to samo przez ticketbench.sh</code></pre>
+<p>Przy pierwszym uruchomieniu skrypt buduje <code>bin/simulation</code> z podmodułu
+<code>cli</code> (potrzebny Go), a jeśli store'y nie odpowiadają, uruchamia
+<code>./ticketbench.sh up</code>. Terminal powinien mieć co najmniej 128 kolumn, wtedy cztery
+bazy stoją obok siebie; węższy układa je 2&nbsp;×&nbsp;2. Najlepiej wygląda na pełnym ekranie
+(170 kolumn i więcej).</p>
+
+<table>
+  <tr><th>Opcja</th><th>Domyślnie</th><th>Znaczenie</th></tr>
+  <tr><td><code>&lt;users&gt;</code></td><td>100</td><td>wirtualni użytkownicy na <em>każdą</em> bazę; użytkownik nr&nbsp;k wysyła do każdej bazy tę samą sekwencję operacji</td></tr>
+  <tr><td><code>-t, --tickets</code></td><td><code>1M</code></td><td>rozmiar zbioru (<code>500k</code>, <code>1M</code>, <code>10M</code>)</td></tr>
+  <tr><td><code>-m, --mix</code></td><td><code>mixed</code></td><td>rodzaj ruchu, patrz tabela niżej; w trakcie zmienia go klawisz <kbd>m</kbd></td></tr>
+  <tr><td><code>-d, --duration</code></td><td>0</td><td>czas trwania; 0 = do naciśnięcia <kbd>q</kbd></td></tr>
+  <tr><td><code>--no-seed</code></td><td>wył.</td><td>pomija ładowanie danych; <code>--tickets</code> i <code>--seed</code> muszą być takie jak przy ładowaniu</td></tr>
+  <tr><td><code>--indexes</code></td><td>wł.</td><td><code>--indexes=false</code> zostawia bazy bez indeksów pomocniczych</td></tr>
+  <tr><td><code>--rush-every</code></td><td><code>20s</code></td><td>odstęp między ticket rushami; 0 = tylko na klawisz <kbd>r</kbd></td></tr>
+  <tr><td><code>--rush-seats</code>, <code>--rush-fans</code></td><td>500, liczba użytkowników (maks. 1000)</td><td>ile miejsc i ilu fanów bierze udział w rushu</td></tr>
+  <tr><td><code>--think</code></td><td>0</td><td>przerwa między operacjami użytkownika; 0 = użytkownik wysyła kolejne zapytanie zaraz po odpowiedzi</td></tr>
+  <tr><td><code>--ramp</code></td><td><code>5s</code></td><td>czas, w którym liczba użytkowników rośnie od 1 do docelowej</td></tr>
+  <tr><td><code>-e, --engines</code></td><td>wszystkie cztery</td><td>np. <code>-e postgres,valkey</code> ściga tylko dwie bazy</td></tr>
+  <tr><td><code>--headless</code></td><td>gdy wyjście nie jest terminalem</td><td>zamiast dashboardu co 2&nbsp;s wiersz tekstu na bazę (do logów)</td></tr>
+  <tr><td><code>-o, --out</code>, <code>--no-save</code></td><td><code>results/sim-&lt;czas&gt;</code></td><td>gdzie zapisać wyniki, albo nie zapisywać</td></tr>
+</table>
+
+<table>
+  <tr><th>Mix</th><th>Co robią użytkownicy</th><th>Scenariusze (udział)</th></tr>
+  <tr><td><code>mixed</code></td><td>kasa biletowa: przeglądanie, plan sali, płatności, zmiany profilu</td><td>R2 20%, R3 20%, R1 15%, R4 12%, J1 10%, U1 10%, U4 7%, U5 5%, R5 1%</td></tr>
+  <tr><td><code>browse</code></td><td>tylko odczyty: fani przeglądają wydarzenia i wolne miejsca</td><td>R2, R3 po 25%, R1 20%, R4, J1 po 15%</td></tr>
+  <tr><td><code>write</code></td><td>przewaga zapisów: płatności, zmiany danych klienta, przesunięcia terminów</td><td>U1 40%, U4 35%, U5 15%, R1 10%</td></tr>
+  <tr><td><code>analytics</code></td><td>raporty organizatora: agregacje i analizy na JSON</td><td>R5 30%, R2, R3, J2 po 20%, R6 10%</td></tr>
+</table>
+<p>W ruchu są tylko scenariusze, które można powtarzać bez końca na tych samych danych:
+odczyty i aktualizacje, które za drugim razem dają ten sam stan. Wstawiania (C*) mają stały
+identyfikator na iterację, a usuwania (D*) wyczerpują wiersze, więc nowe rezerwacje powstają
+tylko w ticket rushu. U3 (podwyżka cen o 10%) też odpada: powtarzana setki razy przepełniłaby
+kolumnę z ceną.</p>
+
+<table>
+  <tr><th>Klawisz</th><th>Działanie</th></tr>
+  <tr><td><kbd>q</kbd>, <kbd>Esc</kbd>, <kbd>Ctrl-C</kbd></td><td>zatrzymuje użytkowników; po zakończeniu przebiegu wychodzi i drukuje tabelę wyników</td></tr>
+  <tr><td><kbd>spacja</kbd>, <kbd>p</kbd></td><td>pauza: użytkownicy przestają wysyłać zapytania</td></tr>
+  <tr><td><kbd>r</kbd></td><td>ticket rush od razu</td></tr>
+  <tr><td><kbd>m</kbd></td><td>następny mix (wszyscy użytkownicy przechodzą od razu)</td></tr>
+  <tr><td><kbd>+</kbd> / <kbd>-</kbd></td><td>o 25% więcej lub mniej użytkowników na bazę</td></tr>
+</table>
+
+<h3>16.1. Ekran seedowania</h3>
+<figure class="term">
+  <img src="img/sim-seed.svg" width="1360" height="322" alt="Zrzut ekranu: wyścig seedowania. Valkey gotowy pierwszy po 2,1 s, PostgreSQL buduje indeksy, MariaDB i MongoDB jeszcze ładują 500 tys. biletów.">
+  <figcaption>Wyścig seedowania na 500 tys. biletów, ok. 2 s po starcie (zrzut z prawdziwego przebiegu).</figcaption>
+</figure>
+<ul>
+  <li>Każda baza ma swój wiersz. Każdy store generuje dane sam, z tego samego ziarna
+  (<code>seed 42</code>), i ładuje je hurtowo; potem buduje indeksy.</li>
+  <li><strong>Przesuwający się jasny blok</strong> oznacza ładowanie w toku; obok rośnie czas.
+  Po załadowaniu pasek staje się pełny, a jego długość jest proporcjonalna do czasu ładowania:
+  krótszy pasek to szybsze ładowanie.</li>
+  <li><strong>Prawa kolumna</strong> pokazuje etap: <em>dropping old data</em>,
+  <em>loading</em>, <em>building indexes</em>, na końcu <code>✓ ready</code> z łącznym czasem
+  i miejscem (<code>♛ #1</code> = gotowa pierwsza).</li>
+  <li><strong>Szara linia pod paskiem</strong>: czas czyszczenia, liczba wierszy, suma
+  kontrolna, czas budowy indeksów. Liczba wierszy różni się między bazami, bo każda ma inny
+  model danych (np. Valkey trzyma część danych w strukturach pomocniczych), ale
+  <strong>suma kontrolna musi być identyczna</strong>. Po zakończeniu pojawia się
+  <code>checksums match</code> i dopiero wtedy rusza ruch.</li>
+</ul>
+
+<h3>16.2. Ekran główny</h3>
+<figure class="term wide">
+  <img src="img/sim-live.svg" width="1360" height="798" alt="Zrzut ekranu dashboardu: cztery panele baz z wykresami przepustowości, opóźnieniami i czasami operacji, pod nimi wykres wyścigu przepustowości, ranking i log zdarzeń.">
+  <figcaption>Dashboard po 40 s: 30 użytkowników na bazę, 500 tys. biletów, mix
+  <code>mixed</code>, dwa ticket rushe za nami (zrzut z prawdziwego przebiegu).</figcaption>
+</figure>
+<p>Ten sam ekran w uproszczeniu, z numerami elementów opisanych w tabeli poniżej (pokazane
+dwie bazy z czterech):</p>
+<pre class="schematic">TICKETBENCH  ● LIVE 00:40                   30 users/engine │ 500k tickets │ mix mixed   [1]
+box office: browsing, seat maps, …                              next ticket rush in 9s   [2]
+╭─ ● PostgreSQL 17.12 ──────────── ♛ #1 ─╮╭─ ● MariaDB 11.8.9 ──────── #2 ─╮  …          [3]
+│ 2 878 ops/s ▲4%           avg 3.0k/s   ││ 2 058 ops/s ▲4%     avg 2.1k/s │  …          [4]
+│              ▂  ▄   ▂ ▆▄  ▂            ││          ▂   ▄                 │  …
+│        ▄ ▆▄█▆▄█▄▆██▆██▄▆█▄▆ ▄          ││      ▄▆▄▆██▄█▆▄▄▆█ ▄           │  …          [5]
+│ ▆▆██████████████████████████████████   ││  ▆████████████████████████     │  …
+│ p50 4.5ms  p99 43ms                    ││ p50 4.3ms  p99 119ms           │  …          [6]
+│ p99 ▂▂▂▃▂▂▂▃▂▂▂▂▃▂▂▃█▂▂▂▃▂▂▂           ││ p99 ▂▃▂▂▂▂▄█▂▃▃▂▂▂▂            │  …          [7]
+│ done 118k  err 0  t/o 0       30 users ││ done 85k  err 0  t/o 0         │  …          [8]
+│ ─ ticket rush ─────────────── 2 done ─ ││ ─ ticket rush ─────── 2 done ─ │  …
+│ #2: 500 seats 865ms                  ✓ ││ #2: 500 seats 1.26s          ✓ │  …          [9]
+│ 30 fans · 3.1k tries · 2.6k confl.     ││ 30 fans · 2.8k tries · …       │  …          [10]
+│ ─ avg latency ───────────── slower → ─ ││ ─ avg latency ──────────────── │  …
+│ free seats         11ms ███▌           ││ free seats      21ms ██████    │  …          [11]
+│ sales report       29ms █              ││ sales report   237ms ████████  │  …
+╰────────────────────────────────────────╯╰────────────────────────────────╯  …
+╭─ THROUGHPUT RACE ──────────────╮╭─ STANDINGS ──────────────────────────────╮
+│ 3.8k┤       ▁▂▄▆▄▆▅▆▄▆▅▆▄▆▅    ││ ♛  PostgreSQL ████████████ 2.9k  43ms    │           [13]
+│ 1.9k┤    ▂▄▆█▇▆▅▄▃▄▅▄▃▄▅▄▃     ││ 2  MariaDB    ████████     2.1k 119ms    │
+│    0┤                          ││ ─ event log ──────────────────────────── │
+│     └──────────── -77s..now    ││ 18:43:48 Valkey wins rush #2: Valkey…    │           [14]
+╰────────────────────────────────╯╰──────────────────────────────────────────╯           [12]
+ q quit   space pause   r rush now   m mix   +/- users                                   [15]</pre>
+
+<table>
+  <tr><th>Nr</th><th>Element</th><th>Jak czytać</th></tr>
+  <tr><td>1</td><td>nagłówek</td><td><code>● LIVE 00:40</code> to czas trwania ruchu (bez seedowania). Po prawej
+  liczba użytkowników na bazę, rozmiar zbioru, bieżący mix i czy są indeksy. Pojawiają się tu też
+  znaczniki <code>PAUSED</code>, <code>FINISHED</code> i <code>FAKE DATA</code> (przy <code>--fake</code>).</td></tr>
+  <tr><td>2</td><td>druga linia</td><td>opis bieżącego mixu i odliczanie do następnego rushu; w trakcie rushu
+  <code>TICKET RUSH #2 in progress</code>.</td></tr>
+  <tr><td>3</td><td>ramka bazy</td><td>nazwa i wersja serwera. <code>#1…#4</code> to miejsce w rankingu przepustowości
+  z tej chwili. Lider ma złotą ramkę i koronę <code>♛ #1</code>.</td></tr>
+  <tr><td>4</td><td>przepustowość</td><td>operacje zakończone sukcesem na sekundę, średnio z ostatniej sekundy. Strzałka:
+  zmiana względem stanu sprzed ok. 3&nbsp;s (<code>▲</code> zielona = rośnie, <code>▼</code> czerwona = spada,
+  <code>▶</code> = stabilnie). <code>avg</code> po prawej to średnia od startu i ta liczba lepiej nadaje się
+  do porównania baz niż chwilowa.</td></tr>
+  <tr><td>5</td><td>wykres przepustowości</td><td>ops/s w czasie, punkt co 0,5&nbsp;s, najnowsze dane przy prawej krawędzi.
+  <strong>Wszystkie panele mają tę samą skalę</strong>, więc wyższy wykres = szybsza baza. Zęby i dołki
+  to zwykle chwile, gdy baza obsługuje ciężkie zapytanie (R5) albo ticket rush.</td></tr>
+  <tr><td>6</td><td>opóźnienia</td><td>czas operacji z ostatnich 5&nbsp;s. <strong>p50</strong> to mediana (typowa operacja),
+  <strong>p95/p99</strong> to granica, poniżej której mieści się 95% / 99% operacji (tzw. ogon). Najlepsze p99
+  spośród baz jest zielone, najgorsze czerwone. Mierzony jest czas w store wokół wywołania bazy, bez sieci
+  i gRPC. W wąskim terminalu p95 jest pomijane.</td></tr>
+  <tr><td>7</td><td>trend p99</td><td>p99 każdego półsekundowego odcinka, wysokość względem maksimum w oknie. Pojedynczy
+  wysoki słupek to chwilowy zator; równo wysoki ogon oznacza stałe przeciążenie.</td></tr>
+  <tr><td>8</td><td>liczniki</td><td><code>done</code> operacje zakończone sukcesem, <code>err</code> błędy (czerwone, gdy &gt;&nbsp;0),
+  <code>t/o</code> operacje przerwane po 10&nbsp;s, <code>users</code> aktywni użytkownicy tej bazy (podczas
+  rozruchu rośnie). Przy zdrowym przebiegu <code>err</code> i <code>t/o</code> wynoszą 0.</td></tr>
+  <tr><td>9</td><td>wynik rushu</td><td>numer rushu, ile miejsc sprzedano i <strong>w jakim czasie</strong>. <code>★</code> = najszybsza
+  baza w tym rushu. <code>✓</code> (<code>✓ consistent</code> w szerszym terminalu) znaczy, że każde miejsce
+  sprzedano dokładnie raz i powstało dokładnie tyle rezerwacji, ile miejsc; <code>✗ INCONSISTENT</code>
+  oznaczałby podwójną sprzedaż.</td></tr>
+  <tr><td>10</td><td>szczegóły rushu</td><td>liczba fanów, prób rezerwacji i konfliktów (prób, w których miejsce zabrał ktoś
+  inny albo baza odrzuciła transakcję). Więcej konfliktów przy tym samym czasie to nie wada: ilu fanów
+  „odbiło się” zależy od strategii blokowania.</td></tr>
+  <tr><td>11</td><td>czas operacji</td><td>średni czas każdego scenariusza od startu, w kolejności od najczęstszego.
+  <strong>Pasek porównuje bazy</strong>: najdłuższy ma baza najwolniejsza w tej operacji, więc ten sam
+  wiersz w czterech panelach czyta się jak mały wykres słupkowy. Zielona liczba = najszybsza baza w tej
+  operacji. Czerwony <code>!</code> na końcu = w tej operacji były błędy. Opisy scenariuszy:
+  <code>./bin/tbench scenarios</code>.</td></tr>
+  <tr><td>12</td><td>wyścig przepustowości</td><td>ops/s wszystkich baz na jednym wykresie, kolory jak w legendzie, oś&nbsp;Y od zera.
+  Widać, kto prowadzi, czy prowadzenie jest stabilne i jak bazy reagują na rush.</td></tr>
+  <tr><td>13</td><td>ranking</td><td>bazy według bieżących ops/s. Pasek = przepustowość jako ułamek lidera. Kolumny: ops/s,
+  p99 i czas ostatniego rushu; najlepsza wartość w kolumnie jest zielona. W trakcie rushu w ostatniej kolumnie
+  kręci się wskaźnik.</td></tr>
+  <tr><td>14</td><td>log zdarzeń</td><td>czas zegarowy i zdarzenie: wynik seedowania, start i wynik każdego rushu,
+  zwycięzca rushu z pełną kolejnością (<code>Valkey 368ms › PostgreSQL 865ms › …</code>), zmiana lidera
+  (po 2&nbsp;s prowadzenia), pierwszy błąd bazy (potem najwyżej co 10&nbsp;s). Ostatnie zdarzenie jest
+  pogrubione.</td></tr>
+  <tr><td>15</td><td>stopka</td><td>klawisze. Po prawej przypomnienie, że opóźnienie to czas w bazie i że wszystkie bazy
+  dostają tych samych użytkowników i te same operacje.</td></tr>
+</table>
+
+<h3>16.3. Ticket rush</h3>
+<figure class="term wide">
+  <img src="img/sim-rush.svg" width="1360" height="424" alt="Zrzut ekranu w trakcie ticket rushu: w każdym panelu wskaźnik postępu i napis fans grabbing seats.">
+  <figcaption>Rush w toku: w każdym panelu <em>fans grabbing seats…</em> z czasem od startu i paskiem
+  postępu, w drugiej linii nagłówka <code>TICKET RUSH #2 in progress</code>.</figcaption>
+</figure>
+<p>Co 20&nbsp;s (pierwszy po rozruchu i kolejnych 5&nbsp;s) na wszystkich bazach naraz rusza test
+współbieżności z rozdziału o rezerwacjach: tylu fanów, ilu jest użytkowników (maks. 1000), rzuca
+się na te same 500 miejsc jednego wydarzenia. Każda baza używa swojej domyślnej strategii
+(PostgreSQL i MariaDB: warunkowy <code>UPDATE</code>, MongoDB: atomowa aktualizacja dokumentu,
+Valkey: skrypt Lua). Rush kończy się, gdy wszystkie miejsca są sprzedane. Zwykły ruch trwa
+w tym czasie dalej, więc rush konkuruje o zasoby z odczytami.</p>
+<p>Czas w panelu podczas rushu liczy się od wysłania żądania, łącznie z przygotowaniem
+(zwolnieniem miejsc po poprzednim rushu). Wynik po zakończeniu to sam czas walki o miejsca,
+mierzony w store, dlatego bywa krótszy od tego, co było widać na liczniku.</p>
+
+<h3>16.4. Kolory i symbole</h3>
+<table>
+  <tr><th>Symbol</th><th>Znaczenie</th></tr>
+  <tr><td>kolor bazy</td><td>PostgreSQL niebieski, MariaDB pomarańczowy, MongoDB zielony, Valkey różowy: w panelach, wykresach, rankingu i logu</td></tr>
+  <tr><td><code>♛</code>, złota ramka</td><td>lider przepustowości w tej chwili; w seedowaniu baza gotowa pierwsza</td></tr>
+  <tr><td><code>★</code></td><td>najszybsza baza w ostatnim rushu</td></tr>
+  <tr><td>zielona wartość</td><td>najlepsza spośród baz (p99, czas operacji, czas rushu); zielony wpis w logu = dobre zdarzenie (zwycięstwo, zgodne sumy)</td></tr>
+  <tr><td>czerwona wartość</td><td>najgorsze p99, błędy, czerwony wpis w logu = błąd albo niespójność</td></tr>
+  <tr><td><code>▲</code> / <code>▼</code> / <code>▶</code></td><td>przepustowość rośnie / spada / stoi (zmiana o co najmniej 3% w ok. 3&nbsp;s)</td></tr>
+  <tr><td><code>✓</code> / <code>✗</code></td><td>rush spójny / niespójny (podwójna sprzedaż)</td></tr>
+  <tr><td><code>DNF</code>, czerwona ramka</td><td>baza odpadła (np. seedowanie się nie udało) i nie dostaje ruchu; powód w panelu</td></tr>
+  <tr><td><code>–</code></td><td>jeszcze brak danych (operacja nie wystąpiła, rushu jeszcze nie było)</td></tr>
+</table>
+
+<h3>16.5. Jak wyciągać wnioski</h3>
+<p>Przykład z przebiegu na zrzucie (30 użytkowników na bazę, 500 tys. biletów, mix <code>mixed</code>):</p>
+<ul>
+  <li><strong>Przepustowość:</strong> PostgreSQL ok. 2,9 tys. ops/s, MariaDB 2,1 tys., MongoDB 1,5 tys.,
+  Valkey 1,4 tys. PostgreSQL ma też najniższe p99 (43&nbsp;ms wobec 108–125&nbsp;ms).</li>
+  <li><strong>Ticket rush:</strong> kolejność odwrotna niż przy odczytach. Valkey sprzedaje 500 miejsc
+  w 368&nbsp;ms (pojedynczy wątek i skrypt Lua wykonują rezerwację atomowo, bez blokad),
+  PostgreSQL w 865&nbsp;ms, MariaDB w 1,26&nbsp;s, MongoDB w 2,87&nbsp;s. Wszystkie rushe są spójne.</li>
+  <li><strong>Agregacja</strong> (<em>sales report</em>, R5): Valkey 20&nbsp;ms i PostgreSQL 29&nbsp;ms, a MariaDB
+  237&nbsp;ms i MongoDB 143&nbsp;ms. Valkey ma ten raport policzony z góry (liczniki aktualizowane przy
+  zapisie), PostgreSQL korzysta z indeksów i planera.</li>
+  <li><strong>Wyszukiwanie</strong> (<em>free seats</em>, <em>events by city</em>, <em>JSON genre+tag</em>):
+  Valkey jest najwolniejszy, bo nie ma planera zapytań: pobiera całe zbiory (np. wszystkie wolne
+  miejsca wydarzenia albo wszystkie wydarzenia miasta) i dopiero serwis je filtruje i sortuje.</li>
+  <li><strong>Zapisy</strong> (<em>pay reservation</em>, <em>update customer</em>): najszybsza jest MariaDB
+  (ok. 5&nbsp;ms wobec 10–14&nbsp;ms u pozostałych).</li>
+</ul>
+<p>Wniosek do pokazania: nie ma jednej najlepszej bazy. Relacyjne wygrywają przy zapytaniach ad hoc
+i spójnym ruchu mieszanym, Valkey przy prostych, atomowych operacjach na gorących danych
+i z góry policzonych wynikach.</p>
+
+<div class="note">
+<p><strong>Na co uważać przy interpretacji</strong></p>
+<ul>
+  <li>Wszystkie bazy działają <strong>równocześnie na tej samej maszynie</strong> i dzielą procesor
+  Dockera. To porównanie pod identycznym obciążeniem, a nie maksymalna wydajność każdej bazy osobno;
+  takie liczby są w sprawozdaniu (<code>bench</code>).</li>
+  <li>Przy wielu użytkownikach opóźnienia rosną do kilku–kilkudziesięciu milisekund, bo zapytania czekają
+  w kolejce na procesor. Z jednym użytkownikiem (<code>./simulation 1</code>) p50 wynosi ok. 0,3&nbsp;ms,
+  tyle co w benchmarku. Więcej użytkowników nie znaczy więc więcej ops/s: po nasyceniu rośnie tylko
+  opóźnienie.</li>
+  <li>Bezwzględne liczby zależą od komputera i pamięci przydzielonej Dockerowi; porównywać należy bazy
+  między sobą w jednym przebiegu.</li>
+  <li>Store ma pulę 1100 połączeń; przy więcej niż ok. 1000 użytkowników na bazę zapytania czekają też na
+  wolne połączenie.</li>
+  <li>Chwilowe ops/s mocno skacze; do porównań bierz <code>avg</code> z panelu albo tabelę po zakończeniu.</li>
+</ul>
+</div>
+
+<h3>16.6. Wyniki</h3>
+<p>Po wyjściu program drukuje tabelę (miejsce, czas ładowania, liczba operacji, średnie ops/s,
+p50 i p99 z całego przebiegu, błędy, przekroczenia czasu, liczba rushy, najlepszy rush, spójność)
+i zapisuje katalog <code>results/sim-&lt;czas&gt;/</code>:</p>
+<table>
+  <tr><th>Plik</th><th>Zawartość</th></tr>
+  <tr><td><code>summary.json</code></td><td>konfiguracja, wynik seedowania, liczniki, p50/p99, wszystkie rushe i czasy operacji dla każdej bazy</td></tr>
+  <tr><td><code>timeline.csv</code></td><td>wiersz na bazę co 0,5&nbsp;s: ops/s, błędy, przekroczenia czasu, p50, p95, p99</td></tr>
+  <tr><td><code>operations.csv</code></td><td>na bazę i scenariusz: liczba wykonań, błędy, średnia i p95</td></tr>
+</table>
+<p>Zrzuty w tym rozdziale to prawdziwe klatki dashboardu przerobione na SVG przez
+<code>docs/tools/ans2svg.py</code>. Nowe klatki zapisuje test w <code>cli/</code>:
+<code>SIM_REAL=1 SIM_SIZE=170x46 SIM_DUMP=katalog go test -run TestRealDump ./internal/sim/ui/</code>.</p>
 
 </body>
 </html>
