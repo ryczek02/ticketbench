@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# simulation: live race of PostgreSQL, MariaDB, MongoDB and Valkey in the
+# terminal. Seeds all four with the same tickets, then lets N virtual users
+# per database loose on them at the same time.
+#
+#   ./simulation 200              200 users per database, 1M tickets
+#   ./simulation 50 -t 500k -m browse
+#   ./simulation 100 --fake       preview without Docker
+#   ./simulation --help           every option
+#
+# Builds bin/simulation from the cli submodule on first use (needs Go) and
+# starts the docker compose stack when the stores are not running.
+set -euo pipefail
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
+bin=$here/bin/simulation
+
+stale() {
+  [ ! -x "$bin" ] && return 0
+  [ -n "$(find "$here/cli/cmd/simulation" "$here/cli/internal/sim" "$here/cli/internal/simcmd" \
+    "$here/cli/go.mod" "$here/cli/go.sum" -newer "$bin" -print -quit 2>/dev/null)" ]
+}
+
+if stale; then
+  command -v go >/dev/null 2>&1 || { echo "simulation: Go 1.26+ is needed to build bin/simulation (brew install go)" >&2; exit 1; }
+  [ -f "$here/cli/go.mod" ] || { echo "simulation: the cli submodule is missing, run: git submodule update --init" >&2; exit 1; }
+  echo "building bin/simulation..." >&2
+  mkdir -p "$here/bin"
+  (cd "$here" && go build -trimpath -o "$bin" ./cli/cmd/simulation)
+fi
+
+store_up() { (exec 3<>"/dev/tcp/localhost/$1") 2>/dev/null; }
+
+case " $* " in
+  *" --fake "*|*" -h "*|*" --help "*|*" --version "*|*" --stores"*) ;;
+  *) if ! store_up 7001 || ! store_up 7004; then "$here/ticketbench.sh" up; fi ;;
+esac
+exec "$bin" "$@"

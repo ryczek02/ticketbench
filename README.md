@@ -21,7 +21,27 @@ cd ticketbench
 ./ticketbench.sh bench     # full matrix: 0.5M, 1M and 10M tickets
 ./ticketbench.sh security  # TLS and least-privilege roles on 1M tickets
 ./ticketbench.sh report    # tables, plots and report/sprawozdanie.pdf
+./simulation 200           # live race of the four databases in the terminal
 ```
+
+### Live simulation
+
+`./simulation <users>` seeds all four databases with the same tickets and
+lets `<users>` virtual users per database loose on them at the same time,
+with a live dashboard in the terminal: throughput and latency charts,
+per-operation latency, a ticket rush (many fans racing for the same seats)
+every 20 seconds, standings and an event log. It builds `bin/simulation`
+from `cli/` on first use and starts the stack if it is not running.
+
+```
+./simulation 200                      # 200 users per database, 1M tickets
+./simulation 50 -t 500k -m analytics  # mixes: mixed, browse, write, analytics
+./simulation 100 --fake               # preview without Docker
+./simulation --help
+```
+
+Keys: `q` quit, `space` pause, `r` ticket rush now, `m` next mix, `+`/`-`
+users. Results go to `results/sim-<time>/`.
 
 The step-by-step guide is [docs/runbook.html](docs/runbook.html). It covers
 requirements, every command of `ticketbench.sh`, the result files, tracing
@@ -32,7 +52,8 @@ and troubleshooting. To view it rendered:
 
 | Path | Contents |
 |---|---|
-| `ticketbench.sh` | One program for everything: `doctor`, `install`, `up`, `smoke`, `bench`, `security`, `report`, `down` |
+| `ticketbench.sh` | One program for everything: `doctor`, `install`, `up`, `smoke`, `bench`, `security`, `report`, `sim`, `down` |
+| `simulation` | Live terminal dashboard: the four databases under the same crowd of virtual users |
 | `docs/runbook.html` | Runbook in Polish |
 | `report/` | Report in LaTeX (Polish): `sprawozdanie.pdf`, slides `prezentacja.pdf` (Beamer), study notes `podsumowanie.pdf` |
 | `report/data/results/` | Raw results of the run used in the report (CSV, query plans, `meta.json`) |

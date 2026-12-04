@@ -168,6 +168,8 @@ download_tbench() {
   [ -f "$exe" ] || exe=$tmp/tbench.exe
   [ -f "$exe" ] || die "archiwum $asset nie zawiera tbench"
   cp "$exe" "$TBENCH" && chmod 0755 "$TBENCH"
+  # Releases from the one that added it on also carry the simulation binary.
+  if [ -f "$tmp/simulation" ]; then cp "$tmp/simulation" "$BIN/simulation" && chmod 0755 "$BIN/simulation"; fi
   rm -rf "$tmp"
   ok "tbench $("$TBENCH" version | awk '{print $2}') ($asset)"
 }
@@ -327,6 +329,9 @@ cmd_live() {
   ok "koniec ruchu, wyniki: $out"
 }
 
+# sim [użytkownicy]: symulacja na żywo w terminalu (TUI), patrz ./simulation --help.
+cmd_sim() { exec "$TB_HOME/simulation" "$@"; }
+
 cmd_contend() { tb contend "$@"; }
 cmd_run()     { tb run "$@"; }
 
@@ -401,6 +406,7 @@ Użycie: $0 <polecenie> [argumenty]
   smoke                krótka macierz (20 tys. biletów, ok. 1 min)
   demo                 kilka minut ciągłego obciążenia do oglądania w Grafanie i Jaegerze
   live [minuty]        otwiera Grafanę i generuje ruch na wszystkich bazach naraz (domyślnie 15 min)
+  sim [użytkownicy]    wyścig baz na żywo w terminalu: seed + N użytkowników na każdą bazę (./simulation --help)
   bench [--config f]   pełna macierz (domyślnie infra/config/matrix.yaml), dodatkowe
                        flagi idą do tbench matrix, np. --sizes 500k,1M --stores postgres
   security [--config f] wariant z TLS i ograniczonymi rolami (infra/config/security.yaml),
@@ -425,7 +431,7 @@ main() {
   local cmd=${1:-help}
   [ $# -gt 0 ] && shift
   case "$cmd" in
-    doctor|install|up|ping|status|urls|smoke|demo|live|bench|security|run|contend|report|logs|down|destroy|all|help) "cmd_$cmd" "$@" ;;
+    doctor|install|up|ping|status|urls|smoke|demo|live|sim|bench|security|run|contend|report|logs|down|destroy|all|help) "cmd_$cmd" "$@" ;;
     -h|--help) cmd_help ;;
     *) cmd_help; die "nieznane polecenie: $cmd" ;;
   esac
